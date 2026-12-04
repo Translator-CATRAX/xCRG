@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from xcrg import XCRGConfig, DebugLevel
+from xcrg import Debug_Level, Config
 
 
 # Configure optional test parameters; these currently only affect integration tests
@@ -10,11 +10,12 @@ def pytest_addoption(parser):
     parser.addoption(
         "--retriever_url",
         help = "The URL for the Retriever query endpoint",
-        default = "https://retriever.ci.transltr.io/query"
+        default = "https://dev.retriever.biothings.io/query" # TODO: Change back to CI after transition to TRAPI 2.0
+        # default = "https://retriever.ci.transltr.io/query"
     )
     parser.addoption(
-        "--ngd_db_file",
-        help = "The path to the NGD database file"
+        "--curie_ngd_db_file",
+        help = "The path to the Curie-NGD database file"
     )
     parser.addoption(
         "--curie_to_pmids_db_file",
@@ -23,43 +24,46 @@ def pytest_addoption(parser):
     parser.addoption(
         "--debug_level",
         help = "Choose how much debug data to save for each xCRG run.",
-        choices = [x.value for x in DebugLevel],
-        default = DebugLevel.NONE.value
+        choices = [x.value for x in Debug_Level],
+        default = Debug_Level.NONE.value
     )
     parser.addoption(
         "--use_cache",
-        help = "Use filesystem cache to improve performance.",
+        help = "Cache Retriever TRAPI Responses to improve performance.",
         action = "store_true",
         default = False
     )
 
 
 @pytest.fixture(scope = "session")
-def config(request) -> XCRGConfig:
-    project_dir = Path(__file__).parent.parent # TODO: Fragile...
+def project_dir() -> Path:
+    return Path(__file__).parent.parent # This is a little fragile
 
-    ngd_db_file: Path | None = None
-    if file := request.config.getoption("--ngd_db_file"):
-        ngd_db_file = Path(file)
+
+@pytest.fixture(scope = "session")
+def config(request, project_dir) -> Config:
+    curie_ngd_db_file: Path | None = None
+    if file := request.config.getoption("--curie_ngd_db_file"):
+        curie_ngd_db_file = Path(file)
 
     curie_to_pmids_db_file: Path | None = None
     if file := request.config.getoption("--curie_to_pmids_db_file"):
         curie_to_pmids_db_file = Path(file)
 
-    debug_level = DebugLevel(request.config.getoption("--debug_level"))
+    output_dir = project_dir / "output"
+    output_dir.mkdir(parents = True, exist_ok = True)
 
-    debug_dir = project_dir / "output" / "debug"
-    debug_dir.mkdir(parents = True, exist_ok = True)
-
-    use_cache = request.config.getoption("--use_cache")
+    debug_dir = output_dir / "debug"
+    debug_level = Debug_Level(request.config.getoption("--debug_level"))
 
     cache_dir: Path | None = None
-    if use_cache: cache_dir = debug_dir / "cache"
+    if request.config.getoption("--use_cache"):
+        cache_dir = output_dir / "cache"
 
-    return XCRGConfig(
+    return Config(
         retriever_url = request.config.getoption("--retriever_url"),
-        ngd_db_path = ngd_db_file,
-        curie_to_pmids_db_path = curie_to_pmids_db_file,
+        curie_ngd_db_file = curie_ngd_db_file,
+        curie_to_pmids_db_file = curie_to_pmids_db_file,
         debug_dir = debug_dir,
         debug_level = debug_level,
         cache_dir = cache_dir,

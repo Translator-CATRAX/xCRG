@@ -5,20 +5,19 @@ import pytest
 from translator_tom import Response
 
 import xcrg
-from tests.utilities import (
-    XCRG_Answer,
-    assert_answer,
-    find_genes_affected_by_chemical,
-)
+from tests.utilities import XCRG_Answer, assert_answer
+from xcrg.dev import Query_Args, find_genes_affected_by_chemical
+from xcrg.models import Direction
 
 TEST_NAME = "arax_test_increased_potassium_ion"
 
 # ARAX has a number of duplicated tests in this suite: ATP1A1, ATP1A2, ATP1A3, etc.
 # Some of these are documented in GitHub tickets: https://github.com/NCATSTranslator/Tests/issues/46
 @pytest.fixture(scope = "module")
-def response(config: xcrg.XCRGConfig) -> Response:
+def response(config: xcrg.Config) -> Response:
     config = replace(config, debug_run_name = TEST_NAME)
-    return find_genes_affected_by_chemical(config, "increased", "CHEBI:29103") # Potassium ion
+    args = Query_Args(Direction.INCREASED, "CHEBI:29103") # Potassium ion
+    return find_genes_affected_by_chemical(config, args)
 
 @pytest.mark.xdist_group(name = TEST_NAME)
 @pytest.mark.parametrize(

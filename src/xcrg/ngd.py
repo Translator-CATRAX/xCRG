@@ -2,7 +2,7 @@ import json
 import math
 import sqlite3
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -20,11 +20,10 @@ from translator_tom import (
 )
 
 from . import trapi
-from .context import RunContext
+from .context import Run_Context
 from .pmid import get_curie_pmids
 from .reporting import Reporter
 from .utilities import make_stable_id
-
 
 NGD_CACHE_MAX_ROWS = 256
 MAX_NGD_PUBLICATIONS = 30
@@ -128,7 +127,7 @@ def get_ngd_neighbors(
 
 
 def get_ngd_score(
-    ctx: RunContext,
+    ctx: Run_Context,
     curie_a: CURIE | None,
     curie_b: CURIE | None,
 ) -> float | None:
@@ -164,7 +163,7 @@ def pmid_sort_key(pmid: str) -> tuple[int, str]:
 
 
 def get_ngd_publications(
-    ctx: RunContext,
+    ctx: Run_Context,
     curie_a: CURIE | None,
     curie_b: CURIE | None,
 ) -> list[str] | None:
@@ -179,7 +178,7 @@ def get_ngd_publications(
 
 
 def make_xcrg_ngd_edge(
-    ctx: RunContext,
+    ctx: Run_Context,
     subject_id: CURIE,
     object_id: CURIE,
     ngd_score: float | str,
@@ -198,6 +197,8 @@ def make_xcrg_ngd_edge(
         subject = subject_id,
         predicate = "biolink:occurs_together_in_literature_with",
         object = object_id,
+        knowledge_level = "statistical_association",
+        agent_type = "automated_agent",
         attributes = [
             Attribute(
                 attribute_source = ctx.config.resource_id,
@@ -217,7 +218,7 @@ def make_xcrg_ngd_edge(
                 attribute_source = ctx.config.resource_id,
                 attribute_type_id = "biolink:creation_date",
                 original_attribute_name = "defined_datetime",
-                value = datetime.now(timezone.utc).isoformat(),
+                value = datetime.now(UTC).isoformat(),
             ),
             Attribute(
                 attribute_source = ctx.config.resource_id,
@@ -261,7 +262,7 @@ def make_xcrg_ngd_edge(
 
 
 def add_ngd_analysis_support_graph(
-    ctx: RunContext,
+    ctx: Run_Context,
     analysis: Analysis,
     ngd_score: float | None,
     kg_edges: dict[EdgeID, Edge],
@@ -300,10 +301,7 @@ def add_ngd_analysis_support_graph(
             "edge": ngd_edge_id,
         },
     )
-    auxiliary_graphs[support_graph_id] = AuxiliaryGraph(
-        edges = [ngd_edge_id],
-        attributes = []
-    )
+    auxiliary_graphs[support_graph_id] = AuxiliaryGraph(edges = [ngd_edge_id])
 
     if not analysis.support_graphs:
         analysis.support_graphs = []

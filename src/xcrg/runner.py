@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import uuid
 from copy import deepcopy
-from typing import Coroutine, cast
+from typing import cast, overload
 
 from opentelemetry import trace
 from translator_tom import (
@@ -17,13 +16,11 @@ from translator_tom import (
     AuxGraphID,
     AuxiliaryGraph,
     AuxiliaryGraphsDict,
-    BaseQueryGraph,
     Edge,
     EdgeBinding,
     EdgeID,
     FastJsonValue,
     KnowledgeGraph,
-    KnowledgeType,
     Message,
     Node,
     NodeBinding,
@@ -39,50 +36,44 @@ from translator_tom import (
     RetrievalSource,
 )
 
-from . import DebugLevel, biolink, ngd, ranking, retriever, trapi
-from .constants import TF_QNODE_ID, DIRECT_QEDGE_ID
-from .config import XCRGConfig
-from .context import RunContext
+from . import Debug_Level, ngd, ranking, retriever, trapi
+from .config import Config
+from .constants import DIRECT_QEDGE_ID, TF_QNODE_ID
+from .context import Run_Context
 from .models import (
-    DIRECTION_TEMPLATES,
-    Batch_Summary,
     Debug_Summary,
+    TF_Batch_Summary,
+    DIRECTION_TEMPLATES,
     Direction_Template,
     Message_Statistics,
+    Progress_Key,
+    TF_Batch,
     Template_Summary,
 )
-from .queries import (
-    Direction,
-    build_one_hop_query,
-    build_two_hop_query
-)
-from .reporting import LogReporter, Reporter, StubReporter
-from .utilities import (
-    chunk_values,
-    make_stable_id,
-    XCRGResult
-)
+from .queries import Direction, build_one_hop_query, build_two_hop_query, validate_query
+from .reporting import Log_Reporter, Reporter, Stub_Reporter
+from .utilities import XCRG_Result, make_stable_id
 
-
+DEFAULT_REPORTER = Log_Reporter()
 # Defer to the parent application to instantiate global opentelemetry provider.
 # We can put tracer in a separate module if we wind up using it elsewhere.
 tracer = trace.get_tracer("xcrg")
 
 
-def build_combined_query_graph(ctx: RunContext) -> QueryGraph:
+def build_combined_query_graph(ctx: Run_Context) -> QueryGraph:
     """Build a response query graph that can bind direct and TF-mediated results."""
     query = build_one_hop_query(ctx)
-    qgraph = cast(QueryGraph, query.message.query_graph)
+    assert (qgraph := query.message.query_graph)
     qgraph.nodes[TF_QNODE_ID] = QNode(
         ids = ctx.tf_list,
         categories = ["biolink:Gene"]
     )
-    qgraph.edges["e0"] = QEdge(
+    qgraph.edges_dict["e0"] = QEdge(
         subject = ctx.subject_qid,
         predicates = ["biolink:affects"],
         object = TF_QNODE_ID
     )
-    qgraph.edges["e1"] = QEdge(
+    qgraph.edges_dict["e1"] = QEdge(
         subject = TF_QNODE_ID,
         predicates = ["biolink:affects"],
         object = ctx.object_qid
@@ -91,7 +82,7 @@ def build_combined_query_graph(ctx: RunContext) -> QueryGraph:
 
 
 def merge_filtered_responses(
-    ctx: RunContext,
+    ctx: Run_Context,
     responses: list[Response],
     query_graph: QueryGraph
 ) -> Response:
@@ -107,7 +98,7 @@ def merge_filtered_responses(
 
         if kg_graph := message.knowledge_graph:
             merge_retriever_nodes(nodes, kg_graph.nodes)
-            merge_retriever_edges(edges, kg_graph.edges)
+            merge_retriever_edges(edges, kg_graph.edges_dict)
 
         aux_graph.update(message.auxiliary_graphs_dict)
 
@@ -133,7 +124,7 @@ def merge_filtered_responses(
             query_graph = query_graph,
             knowledge_graph = KnowledgeGraph(nodes = nodes, edges = edges),
             results = results,
-            auxiliary_graphs = aux_graph
+            auxiliary_graphs = aux_graph or None # cannot be empty in TRAPI 2.0
         )
     )
 
@@ -166,7 +157,7 @@ def metadata_weight(entity: Edge | Node | None) -> int:
             weight += len(e.attributes_list)
             weight += len(e.qualifiers_list)
         case Node() as n:
-            weight += len(n.attributes)
+            weight += len(n.attributes_list)
             weight += len(n.categories)
             if n.name:
                 weight += 1
@@ -175,24 +166,17 @@ def metadata_weight(entity: Edge | Node | None) -> int:
 
 def query_qualifiers_to_edge_qualifiers(qedge: QEdge) -> list[Qualifier]:
     """Convert the first QEdge qualifier set into KG edge qualifiers."""
-    qualifier_constraints = qedge.qualifier_constraints_list
-    if not qualifier_constraints:
-        return []
-
-    qualifiers = qualifier_constraints[0].qualifier_set
-
+    qualifier_constraints = qedge.constraints
+    if not qualifier_constraints: return []
     return [
-        Qualifier(
-            qualifier_type_id = qualifier.qualifier_type_id,
-            qualifier_value = qualifier.qualifier_value
-        )
-        for qualifier in qualifiers
-        # if qualifier.qualifier_type_id and qualifier.qualifier_value
+        Qualifier(qualifier_type_id = type_id, qualifier_value = value)
+        for qualifier in qualifier_constraints.qualifiers_list
+        for type_id, value in qualifier.items()
     ]
 
 
 def make_xcrg_inferred_edge(
-    ctx: RunContext,
+    ctx: Run_Context,
     subject_id: CURIE,
     object_id: CURIE,
     original_qedge: QEdge,
@@ -215,7 +199,9 @@ def make_xcrg_inferred_edge(
         subject = subject_id,
         predicate = predicate,
         object = object_id,
-        qualifiers = query_qualifiers_to_edge_qualifiers(original_qedge),
+        qualifiers = query_qualifiers_to_edge_qualifiers(original_qedge) or None,
+        knowledge_level = "prediction",
+        agent_type = "computational_model",
         attributes = [
             Attribute(
                 attribute_type_id = "biolink:knowledge_level",
@@ -241,16 +227,13 @@ def make_xcrg_inferred_edge(
         ]
     )
 
-    if not edge.qualifiers:
-        edge.qualifiers = None
-
     return edge_id, edge
 
 
 def copy_query_bound_node(
     qnode_id: QNodeID,
     node_id: CURIE | None,
-    original_qgraph: BaseQueryGraph,
+    original_qgraph: QueryGraph,
     retriever_nodes: dict[CURIE, Node],
     final_nodes: dict[CURIE, Node],
 ) -> None:
@@ -465,17 +448,14 @@ def node_is_present_for_evidence(
     return node_id in retriever_nodes
 
 
-def add_direct_evidence(final_result: XCRGResult, bindings: list[EdgeBinding]) -> None:
+def add_direct_evidence(final_result: XCRG_Result, bindings: list[EdgeBinding]) -> None:
     """Attach direct one-hop KG edge bindings to a final result."""
     for binding in bindings:
-        edge_id = binding.id
-        if edge_id in final_result.xcrg_direct_binding_ids:
-            continue
-        final_result.xcrg_direct_binding_ids.add(edge_id)
-        final_result.xcrg_direct_bindings.append(binding)
+        for edge_id in binding.ids:
+            final_result.xcrg_direct_binding_ids.add(edge_id)
 
 
-def add_support_path_edges(final_result: XCRGResult, path_edge_ids: list[EdgeID]) -> None:
+def add_support_path_edges(final_result: XCRG_Result, path_edge_ids: list[EdgeID]) -> None:
     """Collect unique TF-mediated path edges for the final predicted edge."""
     for edge_id in path_edge_ids:
         if edge_id in final_result.xcrg_support_edge_ids:
@@ -484,9 +464,9 @@ def add_support_path_edges(final_result: XCRGResult, path_edge_ids: list[EdgeID]
 
 
 def finalize_clean_result_analyses(
-    ctx: RunContext,
-    final_result: XCRGResult,
-    original_qgraph: BaseQueryGraph,
+    ctx: Run_Context,
+    final_result: XCRG_Result,
+    original_qgraph: QueryGraph,
     retriever_nodes: dict[CURIE, Node],
     retriever_edges: dict[EdgeID, Edge],
     retriever_auxiliary_graphs: AuxiliaryGraphsDict,
@@ -498,7 +478,7 @@ def finalize_clean_result_analyses(
 ) -> None:
     """Build final Retriever/xCRG analyses after evidence grouping."""
     source_qnode = original_qedge.subject
-    source_id = final_result.node_bindings[source_qnode][0].id
+    source_id = final_result.node_bindings[source_qnode].ids[0]
     copy_query_bound_node(
         source_qnode,
         source_id,
@@ -508,7 +488,7 @@ def finalize_clean_result_analyses(
     )
 
     target_qnode = original_qedge.object
-    target_id = final_result.node_bindings[target_qnode][0].id
+    target_id = final_result.node_bindings[target_qnode].ids[0]
     copy_query_bound_node(
         target_qnode,
         target_id,
@@ -517,12 +497,10 @@ def finalize_clean_result_analyses(
         kg_nodes,
     )
 
-    xcrg_bindings = list[EdgeBinding]()
+    xcrg_bindings = list[EdgeID]()
 
-    direct_bindings = final_result.xcrg_direct_bindings
-    for binding in direct_bindings:
-        copied_binding = deepcopy(binding)
-        edge_id = copied_binding.id
+    direct_bindings = final_result.xcrg_direct_binding_ids
+    for edge_id in direct_bindings:
         if copy_retriever_edge_and_nodes(
             edge_id,
             retriever_edges,
@@ -532,7 +510,7 @@ def finalize_clean_result_analyses(
             retriever_auxiliary_graphs,
             auxiliary_graphs,
         ):
-            xcrg_bindings.append(copied_binding)
+            xcrg_bindings.append(edge_id)
 
     support_edges = final_result.xcrg_support_edge_ids
     copied_support_edges = [
@@ -559,10 +537,7 @@ def finalize_clean_result_analyses(
             },
         )
 
-        auxiliary_graphs[support_graph_id] = AuxiliaryGraph(
-            edges = copied_support_edges,
-            attributes = [],
-        )
+        auxiliary_graphs[support_graph_id] = AuxiliaryGraph(edges = copied_support_edges)
 
         trapi.copy_node(source_id, retriever_nodes, kg_nodes)
         trapi.copy_node(target_id, retriever_nodes, kg_nodes)
@@ -576,13 +551,13 @@ def finalize_clean_result_analyses(
         )
 
         kg_edges[inferred_edge_id] = inferred_edge
-        xcrg_bindings.append(EdgeBinding(id = inferred_edge_id, attributes = []))
+        xcrg_bindings.append(inferred_edge_id)
 
     if xcrg_bindings:
         analysis = Analysis(
             resource_id = ctx.config.resource_id,
             edge_bindings = {
-                original_qedge_id: xcrg_bindings,
+                original_qedge_id: EdgeBinding(ids = xcrg_bindings)
             }
         )
         ngd.add_ngd_analysis_support_graph(
@@ -601,7 +576,7 @@ def finalize_clean_result_analyses(
         final_result.analyses = []
 
 
-def build_trapi_clean_response(ctx: RunContext, old_response: Response) -> Response:
+def build_trapi_clean_response(ctx: Run_Context, old_response: Response) -> Response:
     """Convert debug-shaped direct+2-hop results into one-hop TRAPI results."""
     old_kgraph = old_response.message.knowledge_graph or KnowledgeGraph.new()
     old_aux_graphs = old_response.message.auxiliary_graphs_dict
@@ -610,7 +585,11 @@ def build_trapi_clean_response(ctx: RunContext, old_response: Response) -> Respo
     new_kgraph = KnowledgeGraph.new()
     new_aux_graphs = AuxiliaryGraphsDict()
 
-    new_results = dict[tuple[CURIE, CURIE], XCRGResult]()
+    new_results = dict[tuple[CURIE, CURIE], XCRG_Result]()
+
+    progress = ctx.get_progress_tracker(Progress_Key.FINALIZING)
+    # x2 because we iterate twice over the results
+    progress.max_value = len(old_response.message.results_list) * 2
 
     for old_result in old_response.message.results_list:
         subject_id = trapi.get_bound_node_curie(old_result, ctx.subject_qid)
@@ -620,26 +599,29 @@ def build_trapi_clean_response(ctx: RunContext, old_response: Response) -> Respo
 
         key = (subject_id, object_id)
 
-        new_result: XCRGResult
+        new_result: XCRG_Result
         if key in new_results:
             new_result = new_results[key]
         else:
-            new_result = XCRGResult(node_bindings = {
-                ctx.subject_qid: [NodeBinding(id = subject_id, attributes = [])],
-                ctx.object_qid:  [NodeBinding(id = object_id,  attributes = [])]
+            new_result = XCRG_Result(node_bindings = {
+                ctx.subject_qid: NodeBinding(ids = [subject_id]),
+                ctx.object_qid: NodeBinding(ids = [object_id])
             })
             new_results[key] = new_result
 
         if trapi.is_two_hop_result(old_result):
             path_edge_ids: list[str] = [
-                binding.id
+                edge_id
                 for qedge_id in ("e0", "e1")
                 for binding in trapi.get_edge_bindings(old_result, qedge_id)
+                for edge_id in binding.ids
             ]
             if path_edge_ids:
                 add_support_path_edges(new_result, path_edge_ids)
         else:
             add_direct_evidence(new_result, trapi.get_edge_bindings(old_result, DIRECT_QEDGE_ID))
+
+        progress.increment_and_notify_upstream()
 
 
     ranked_results = ranking.rank_results(ctx, old_response, list(new_results.values()))
@@ -652,10 +634,10 @@ def build_trapi_clean_response(ctx: RunContext, old_response: Response) -> Respo
             result,
             new_qgraph,
             old_kgraph.nodes,
-            old_kgraph.edges,
+            old_kgraph.edges_dict,
             old_aux_graphs,
             new_kgraph.nodes,
-            new_kgraph.edges,
+            new_kgraph.edges_dict,
             new_aux_graphs,
             ctx.query_edge_id,
             ctx.query_edge
@@ -670,6 +652,9 @@ def build_trapi_clean_response(ctx: RunContext, old_response: Response) -> Respo
             analysis.scoring_method = ctx.scoring_method
 
         final_results.append(result.to_trapi_result())
+        progress.increment_and_notify_upstream()
+
+    progress.finish_and_notify_upstream()
 
     return Response(
         schema_version = old_response.schema_version,
@@ -678,77 +663,79 @@ def build_trapi_clean_response(ctx: RunContext, old_response: Response) -> Respo
             query_graph = new_qgraph,
             knowledge_graph = new_kgraph,
             results = final_results,
-            auxiliary_graphs = new_aux_graphs
+            auxiliary_graphs = new_aux_graphs or None # cannot be empty in TRAPI 2.0
         )
     )
 
 
-async def run_direct_lookup(ctx: RunContext) -> Response:
+async def run_direct_lookup(ctx: Run_Context) -> Response:
     """Run a direct (one-hop) xCRG lookup."""
-    return await retriever.run_sync_lookup(ctx, ctx.query)
+    progress = ctx.get_progress_tracker(Progress_Key.LOOKUP_QUERY)
+    return await retriever.run_sync_lookup(ctx, progress, ctx.query)
 
 
-async def run_inferred_lookup(ctx: RunContext) -> Response:
+async def run_inferred_lookup(ctx: Run_Context) -> Response:
     """Run phase-one TF-mediated inferred xCRG lookup."""
-    ctx.debug_dump_json("original_inferred_query", ctx.query, level = DebugLevel.BASIC)
+    ctx.debug_dump_json("original_inferred_query", ctx.query, level = Debug_Level.BASIC)
 
     one_hop_query = build_one_hop_query(ctx)
     ctx.debug_dump_json("direct_lookup_query", one_hop_query)
 
-    direct_response = await retriever.run_sync_lookup(ctx, one_hop_query)
+    progress = ctx.get_progress_tracker(Progress_Key.LOOKUP_QUERY)
+    direct_response = await retriever.run_sync_lookup(ctx, progress, one_hop_query)
     ctx.debug_dump_json("direct_filtered_response", direct_response)
 
     final_direction = trapi.get_qualifier_value(ctx.query_edge, "biolink:object_direction_qualifier") or ""
     templates = DIRECTION_TEMPLATES[Direction(final_direction.lower())] # TODO: raise better error message
 
-    tf_batches = chunk_values(ctx.tf_list, ctx.config.tf_batch_size)
     ctx.reporter.info(
         "Running inferred xCRG lookup with %s TFs across %s batches of up to %s IDs.",
         len(ctx.tf_list),
-        len(tf_batches),
+        len(ctx.inferred_batches),
         ctx.config.tf_batch_size,
     )
 
-    filtered_responses = []
     debug_summary = Debug_Summary(
         query_id = ctx.query_id,
         debug_run_dir = str(ctx.debug_ctx and ctx.debug_ctx.run_dir or ""), # TODO
         final_direction = final_direction,
         tf_count = len(ctx.tf_list),
         batch_size = ctx.config.tf_batch_size,
-        batch_count = len(tf_batches),
+        batch_count = len(ctx.inferred_batches),
         direct_response = Message_Statistics.get_from(direct_response)
     )
 
-    async def process_lookup(batch_idx: int, template: Direction_Template, tf_batch: list[CURIE]) -> tuple[Response, Batch_Summary]:
-        two_hop_query = build_two_hop_query(ctx, tf_batch, template[0], template[1])
-        ctx.debug_dump_json(f"template_{i}_batch_{batch_idx}_query", two_hop_query)
+    # Represents the task that will be performed for each batch
+    async def process_batch(batch: TF_Batch) -> tuple[Response, TF_Batch_Summary]:
+        two_hop_query = build_two_hop_query(ctx, batch.tf_ids, batch.template[0], batch.template[1])
+        ctx.debug_dump_json(f"batch_query_{batch.key}", two_hop_query)
 
-        response = await retriever.run_sync_lookup(ctx, two_hop_query)
-        ctx.debug_dump_json(f"template_{i}_batch_{batch_idx}_response", response)
+        response = await retriever.run_sync_lookup(ctx, batch.progress, two_hop_query)
+        ctx.debug_dump_json(f"batch_response_{batch.key}", response)
 
-        summary = Batch_Summary(
-            batch_index = batch_idx,
-            tf_ids = tf_batch,
-            tf_count = len(tf_batch),
+        summary = TF_Batch_Summary(
+            batch_index = batch.index,
+            tf_ids = batch.tf_ids,
+            tf_count = len(batch.tf_ids),
             response = Message_Statistics.get_from(response)
         )
 
         return response, summary
 
-    # Batches are processed using asyncio to work around response times from retriever
-    for i, template in enumerate(templates, start = 1):
-        template_summary = Template_Summary(
-            template_index = i,
-            first_direction = template[0],
-            second_direction = template[1]
-        )
+    # Send template groups one at a time to refrain from overwhelming Retriever
+    # Template groups still processes batches asynchronously to work around response times from Retriever
 
-        tasks = list[Coroutine[int, list[CURIE], tuple[Response, Batch_Summary]]]()
-        for batch_idx, tf_batch in enumerate(tf_batches, start = 1):
-            tasks.append(process_lookup(batch_idx, template, tf_batch))
+    groups = dict[Direction_Template, list[TF_Batch]]()
+    for batch in ctx.inferred_batches:
+        groups.setdefault(batch.template, []).append(batch)
 
-        results: list[tuple[Response, Batch_Summary]] = await asyncio.gather(*tasks)
+    filtered_responses = list[Response]()
+    for template, batches in groups.items():
+        # Type safety is pretty busted in this section...
+        template_summary = Template_Summary(template)
+        tasks = [process_batch(batch) for batch in batches]
+
+        results: list[tuple[Response, TF_Batch_Summary]] = await asyncio.gather(*tasks)
         for response, summary in results:
             filtered_responses.append(response)
             template_summary.batches.append(summary)
@@ -764,12 +751,9 @@ async def run_inferred_lookup(ctx: RunContext) -> Response:
         templates[0][0],
         templates[0][1],
     ).message.query_graph
+    assert qgraph
 
-    merged_inferred = merge_filtered_responses(
-        ctx,
-        filtered_responses,
-        cast(QueryGraph, qgraph)
-    )
+    merged_inferred = merge_filtered_responses(ctx, filtered_responses, qgraph)
 
     merged = merge_filtered_responses(
         ctx,
@@ -782,150 +766,127 @@ async def run_inferred_lookup(ctx: RunContext) -> Response:
     debug_summary.merged_response = Message_Statistics.get_from(final_response)
 
     ctx.debug_dump_json("inferred_debug_summary", debug_summary)
-    ctx.debug_dump_json("final_response", final_response, level = DebugLevel.BASIC)
+    ctx.debug_dump_json("final_response", final_response, level = Debug_Level.BASIC)
 
     return final_response
 
 
-def validate_query(query: Query) -> KnowledgeType:
-    """Raise an Error if the given query fails to adhere to a valid xCRG query shape."""
-    qgraph = query.message.query_graph
-    if not isinstance(qgraph, QueryGraph):
-        raise ValueError("xCRG query requires a non-pathfinder query graph.")
-
-    _, qedge = trapi.get_single_query_edge(qgraph)
-
-    if "biolink:affects" not in qedge.predicates_list:
-        raise ValueError("xCRG query requires a biolink:affects predicate.")
-
-    qnodes = qgraph.nodes
-
-    subject_qnode = qnodes.get(qedge.subject)
-    if not subject_qnode:
-        raise ValueError("xCRG query edge requires a 'subject' node reference.")
-    object_qnode = qnodes.get(qedge.object)
-    if not object_qnode:
-        raise ValueError("xCRG query edge requires an 'object' node reference.")
-
-    knowledge_type = qedge.knowledge_type or "lookup"
-
-    match knowledge_type: # default per TRAPI spec; subject to change
-        # Validate a phase-one inferred xCRG query while preserving user direction.
-        case "inferred":
-            pinned_count = sum(1 for node in [subject_qnode, object_qnode] if node.ids)
-            if pinned_count != 1:
-                raise ValueError("xCRG inferred query requires exactly one pinned endpoint node.")
-
-            if "biolink:ChemicalEntity" not in subject_qnode.categories_list:
-                raise ValueError("xCRG inferred query requires one 'ChemicalEntity' endpoint.")
-            if "biolink:Gene" not in object_qnode.categories_list:
-                raise ValueError("xCRG inferred query requires one 'Gene' endpoint.")
-
-            direction = trapi.get_qualifier_value(qedge, "biolink:object_direction_qualifier")
-            if direction not in {"increased", "decreased"}:
-                raise ValueError("xCRG inferred query direction must be 'increased' or 'decreased'.")
-
-            valid_aspects = biolink.get_valid_aspect_qualifiers()
-            aspect = trapi.get_qualifier_value(qedge, "biolink:object_aspect_qualifier")
-            if aspect not in valid_aspects:
-                raise ValueError(
-                    f"Inferred xCRG query requires an 'object_aspect_qualifier' that is a "
-                    f"descendant of {biolink.ASPECT_QUALIFIER_ROOT!r} "
-                    f"(e.g. {', '.join(sorted(valid_aspects))}); but got {aspect!r}."
-                )
-        # Validate the direct one-hop xCRG query shape.
-        case "lookup":
-            pinned_ids = [qid for qid, qnode in qnodes.items() if qnode.ids]
-            if len(pinned_ids) != 1:
-                raise ValueError("xCRG direct lookup supports exactly one pinned query node.")
-            pinned_node = qnodes[pinned_ids[0]]
-            if "biolink:Gene" not in pinned_node.categories_list:
-                raise ValueError("xCRG direct lookup requires the pinned node to be a 'Gene'.")
-
-            unbound_ids = [qid for qid, qnode in qnodes.items() if not qnode.ids]
-            if len(unbound_ids) != 1:
-                raise ValueError("xCRG direct lookup supports exactly one unbound query node.")
-            unbound_node = qnodes[unbound_ids[0]]
-            if "biolink:ChemicalEntity" not in unbound_node.categories_list:
-                raise ValueError("xCRG direct lookup requires the unbound node to be a 'ChemicalEntity'.")
-        case _:
-            raise ValueError("Invalid knowledge type; valid values are 'inferred' or 'lookup'.")
-
-    return knowledge_type
+@overload
+async def async_run_query(
+    query: str,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
+    query_id: str | None = None,
+) -> str:
+    ...
 
 
-def is_xcrg_mvp2_query(query: dict | Query) -> bool: # TODO: is_valid_query
-    try:
-        if isinstance(query, dict):
-            query = Query.from_dict(query)
-        validate_query(query)
-        return True
-    except Exception:
-        return False
-
-
-# TODO: Rename to "async_run_query"
-async def async_run_xcrg(
-    message: Query | dict | str,
-    config: XCRGConfig,
-    logger: logging.Logger | Reporter | None = LogReporter(),
+@overload
+async def async_run_query(
+    query: dict,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
     query_id: str | None = None,
 ) -> dict:
-    """Run xCRG and return a complete TRAPI response."""
-    with tracer.start_as_current_span("run_query") as span:
+    ...
+
+
+@overload
+async def async_run_query(
+    query: Query,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
+    query_id: str | None = None,
+) -> Response:
+    ...
+
+
+async def async_run_query(
+    query: Query | dict | str,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
+    query_id: str | None = None,
+) -> Response | dict | str:
+    """Run xCRG query asynchronously and return a complete TRAPI response."""
+    with tracer.start_as_current_span("xcrg.run_query") as span:
         query_id = query_id or uuid.uuid4().hex[:8]
         span.set_attribute("query_id", query_id)
 
-        # TODO: Remove this block when RTX is refactored to use xcrg.Reporter
-        #  We cannot use reporter.critical or reporter.fatal while doing this
-        if logger and logger.__class__.__name__ == "ARAXXCRGLogger":
-            logger = LogReporter(cast(logging.Logger, logger))
-
-        reporter: Reporter
-        match logger:
-            case Reporter():       reporter = logger
-            case logging.Logger(): reporter = LogReporter(logger)
-            case _:                reporter = StubReporter()
-
-        query: Query
-        match message:
-            case Query(): query = message
-            case dict():  query = Query.from_dict(message)
-            case str():   query = Query.from_json(message)
+        _query: Query
+        match query:
+            case Query(): _query = query
+            case dict():  _query = Query.from_dict(query)
+            case str():   _query = Query.from_json(query)
 
         # TODO: Query.timeout will become available in TRAPI 2.0
         # query.timeout = query.timeout or config.timeout
-        query.submitter = query.submitter or config.resource_id
+        _query.submitter = _query.submitter or config.resource_id
 
-        ctx = RunContext.new(
+        validate_query(_query)
+
+        ctx = Run_Context.new(
             query_id = query_id,
-            query = query,
+            query = _query,
             config = config,
-            reporter = reporter
+            reporter = reporter or Stub_Reporter()
         )
 
         response: Response
-        if validate_query(query) == "inferred":
+        if ctx.query_edge.knowledge_type == "inferred":
             response = await run_inferred_lookup(ctx)
         else:
             response = await run_direct_lookup(ctx)
 
-        return response.to_dict()
+        match query:
+            case Query(): return response
+            case dict():  return response.to_dict()
+            case str():   return response.to_json(as_str = True)
 
 
-# TODO: Rename to "run_query"
-def run_xcrg(
-    message: Query | dict | str,
-    config: XCRGConfig,
-    logger: logging.Logger | Reporter | None = LogReporter(),
+@overload
+def run_query(
+    query: str,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
+    query_id: str | None = None,
+) -> str:
+    ...
+
+
+@overload
+def run_query(
+    query: dict,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
     query_id: str | None = None,
 ) -> dict:
-    """Synchronous wrapper for callers that are not already running an event loop."""
+    ...
+
+
+@overload
+def run_query(
+    query: Query,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
+    query_id: str | None = None,
+) -> Response:
+    ...
+
+
+def run_query(
+    query: Query | dict | str,
+    config: Config,
+    reporter: Reporter | None = DEFAULT_REPORTER,
+    query_id: str | None = None,
+) -> Response | dict | str:
+    """Run xCRG query and return a complete TRAPI response."""
+    # PyCharm is confused here, but ruff + ty report correctly
+    # noinspection bad-argument-type
     return asyncio.run(
-        async_run_xcrg(
-            message=message,
+        async_run_query(
+            query = query,
             config=config,
-            logger=logger,
+            reporter=reporter,
             query_id=query_id,
         )
     )
