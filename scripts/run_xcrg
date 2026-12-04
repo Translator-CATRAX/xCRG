@@ -37,9 +37,7 @@ ARAX_URLS_BY_MATURITY = {
 }
 
 RETRIEVER_URLS_BY_MATURITY = {
-    # TODO: This needs to be fixed after migration to TRAPI 2.0
-    "development": "https://dev.retriever.biothings.io",
-    # TODO: "development": "https://retriever.ci.transltr.io",
+    "development": "https://retriever.ci.transltr.io",
     "staging":     "https://retriever.ci.transltr.io",
     "testing":     "https://retriever.test.transltr.io",
     "production":  "https://retriever.transltr.io",
