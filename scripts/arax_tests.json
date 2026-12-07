@@ -1830,5 +1830,65 @@
                 "fails_on_arax": true
             }
         ]
+    },
+    {
+        "comments": ["As of 2026-11-30, all these tests are no_results on ARAX."],
+        "id": "0e30b61f-023d-49dc-8570-ecabece7aa8",
+        "type": "find_genes_affected_by_chemical",
+        "direction": "decreased",
+        "candidate_id": "CHEBI:167574",
+        "candidate_name": "Semaglutide",
+        "answers": [
+            {
+                "id": "NCBIGene:4023",
+                "name": "LPL",
+                "expectation": "acceptable"
+            },
+            {
+                "id": "NCBIGene:123",
+                "name": "PLIN2",
+                "expectation": "acceptable"
+            },
+            {
+                "id": "NCBIGene:8310",
+                "name": "ACOX3",
+                "expectation": "acceptable"
+            },
+            {
+                "id": "NCBIGene:948",
+                "name": "CD36",
+                "expectation": "top_answer"
+            },
+            {
+                "id": "NCBIGene:11343",
+                "name": "MGLL",
+                "expectation": "acceptable"
+            },
+            {
+                "id": "NCBIGene:2171",
+                "name": "FABP5",
+                "expectation": "top_answer"
+            },
+            {
+                "id": "NCBIGene:2180",
+                "name": "ACSL",
+                "expectation": "acceptable"
+            },
+            {
+                "id": "NCBIGene:51129",
+                "name": "ANGPTL4",
+                "expectation": "acceptable"
+            },
+            {
+                "id": "NCBIGene:5166",
+                "name": "PDK4",
+                "expectation": "acceptable"
+            },
+            {
+                "id": "NCBIGene:364",
+                "name": "AQP7",
+                "expectation": "acceptable"
+            }
+        ]
     }
 ]
