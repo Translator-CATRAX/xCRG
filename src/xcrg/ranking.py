@@ -78,8 +78,12 @@ DEFAULT_SCORING_PARAMS = Scoring_Params(
     agent_type_weights = {
         Agent_Type.MANUAL_AGENT: 57,
         Agent_Type.AUTOMATED_AGENT: 85,
+        Agent_Type.DATA_ANALYSIS_PIPELINE: 50,
         Agent_Type.COMPUTATIONAL_MODEL: 45,
         Agent_Type.TEXT_MINING_AGENT: 61,
+        Agent_Type.IMAGE_PROCESSING_AGENT: 50,
+        Agent_Type.MANUAL_VALIDATION_OF_AUTOMATED_AGENT: 100,
+        Agent_Type.NOT_PROVIDED: 50
     },
     knowledge_level_weights = {
         Knowledge_Level.KNOWLEDGE_ASSERTION: 97,

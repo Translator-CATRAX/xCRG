@@ -44,10 +44,14 @@ FALLBACK_CATEGORY_DEPTH: dict[str, int] = {
 # when we only need a few biolink classes.
 
 class Agent_Type(Enum):
-    MANUAL_AGENT        = "manual_agent"
-    AUTOMATED_AGENT     = "automated_agent"
+    MANUAL_AGENT = "manual_agent"
+    AUTOMATED_AGENT = "automated_agent"
+    DATA_ANALYSIS_PIPELINE = "data_analysis_pipeline"
     COMPUTATIONAL_MODEL = "computational_model"
-    TEXT_MINING_AGENT   = "text_mining_agent"
+    TEXT_MINING_AGENT = "text_mining_agent"
+    IMAGE_PROCESSING_AGENT = "image_processing_agent"
+    MANUAL_VALIDATION_OF_AUTOMATED_AGENT = "manual_validation_of_automated_agent"
+    NOT_PROVIDED = "not_provided"
 
 class Knowledge_Level(Enum):
     KNOWLEDGE_ASSERTION     = "knowledge_assertion"
