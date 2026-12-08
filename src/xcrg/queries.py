@@ -97,6 +97,76 @@ def is_valid_query(query: str | dict | Query) -> bool:
         return False
 
 
+def build_relaxed_two_hop_queries(ctx: Run_Context, direction: Direction) -> tuple[Query, Query]:
+    """Build relaxed two-hop queries from the original inferred query."""
+    nodes = {
+        ctx.subject_qid: deepcopy(ctx.subject_qnode),
+        TF_QNODE_ID: QNode(categories = ["biolink:NamedThing"]),
+        ctx.object_qid: deepcopy(ctx.object_qnode),
+    }
+    parameters = QueryParameters(
+        bypass_cache = ctx.query.get_parameters().bypass_cache
+        # TODO: timeout = config.timeout
+        # TODO: tiers = ctx.query.get_parameters().tiers or config.normalized_tiers()
+    )
+    submitter = ctx.query.submitter or ctx.config.resource_id
+    query01 = Query(
+        message = Message(
+            query_graph = QueryGraph(
+                nodes = nodes,
+                edges = {
+                    "e0": QEdge(
+                        subject = ctx.subject_qid,
+                        object = TF_QNODE_ID,
+                        predicates = ["biolink:affects"],
+                        constraints = QEdgeConstraints(
+                            qualifiers = [{
+                                "biolink:object_aspect_qualifier": "activity_or_abundance",
+                                "biolink:object_direction_qualifier": direction.value
+                            }]
+                        )
+                    ),
+                    "e1": QEdge(
+                        subject = TF_QNODE_ID,
+                        object = ctx.object_qid,
+                        predicates = ["biolink:related_to"],
+                    )
+                }
+            )
+        ),
+        parameters = parameters,
+        submitter = submitter
+    )
+    query02 = Query(
+        message = Message(
+            query_graph = QueryGraph(
+                nodes = nodes,
+                edges = {
+                    "e0": QEdge(
+                        subject = ctx.subject_qid,
+                        object = TF_QNODE_ID,
+                        predicates = ["biolink:related_to"],
+                    ),
+                    "e1": QEdge(
+                        subject = TF_QNODE_ID,
+                        object = ctx.object_qid,
+                        predicates = ["biolink:affects"],
+                        constraints = QEdgeConstraints(
+                            qualifiers = [{
+                                "biolink:object_aspect_qualifier": "activity_or_abundance",
+                                "biolink:object_direction_qualifier": direction.value
+                            }]
+                        )
+                    )
+                }
+            )
+        ),
+        parameters = parameters,
+        submitter = submitter
+    )
+    return query01, query02
+
+
 def build_two_hop_query(
     ctx: Run_Context,
     tf_list: list[CURIE],

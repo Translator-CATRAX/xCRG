@@ -26,7 +26,6 @@ from translator_tom import (
     NodeBinding,
     QEdge,
     QEdgeID,
-    QNode,
     QNodeID,
     Qualifier,
     Query,
@@ -38,10 +37,11 @@ from translator_tom import (
 
 from . import Debug_Level, ngd, ranking, retriever, trapi
 from .config import Config
-from .constants import DIRECT_QEDGE_ID, TF_QNODE_ID
+from .constants import DIRECT_QEDGE_ID
 from .context import Run_Context
 from .models import (
-    Debug_Summary,
+    # Debug_Summary,
+    Progress_Tracker,
     TF_Batch_Summary,
     DIRECTION_TEMPLATES,
     Direction_Template,
@@ -50,7 +50,7 @@ from .models import (
     TF_Batch,
     Template_Summary,
 )
-from .queries import Direction, build_one_hop_query, build_two_hop_query, validate_query
+from .queries import Direction, build_one_hop_query, build_relaxed_two_hop_queries, build_two_hop_query, validate_query
 from .reporting import Log_Reporter, Reporter, Stub_Reporter
 from .utilities import XCRG_Result, make_stable_id
 
@@ -60,32 +60,28 @@ DEFAULT_REPORTER = Log_Reporter()
 tracer = trace.get_tracer("xcrg")
 
 
-def build_combined_query_graph(ctx: Run_Context) -> QueryGraph:
-    """Build a response query graph that can bind direct and TF-mediated results."""
-    query = build_one_hop_query(ctx)
-    assert (qgraph := query.message.query_graph)
-    qgraph.nodes[TF_QNODE_ID] = QNode(
-        ids = ctx.tf_list,
-        categories = ["biolink:Gene"]
-    )
-    qgraph.edges_dict["e0"] = QEdge(
-        subject = ctx.subject_qid,
-        predicates = ["biolink:affects"],
-        object = TF_QNODE_ID
-    )
-    qgraph.edges_dict["e1"] = QEdge(
-        subject = TF_QNODE_ID,
-        predicates = ["biolink:affects"],
-        object = ctx.object_qid
-    )
-    return qgraph
+# def build_combined_query_graph(ctx: Run_Context) -> QueryGraph:
+#     """Build a response query graph that can bind direct and TF-mediated results."""
+#     query = build_one_hop_query(ctx)
+#     assert (qgraph := query.message.query_graph)
+#     qgraph.nodes[TF_QNODE_ID] = QNode(
+#         ids = ctx.tf_list,
+#         categories = ["biolink:Gene"]
+#     )
+#     qgraph.edges_dict["e0"] = QEdge(
+#         subject = ctx.subject_qid,
+#         predicates = ["biolink:affects"],
+#         object = TF_QNODE_ID
+#     )
+#     qgraph.edges_dict["e1"] = QEdge(
+#         subject = TF_QNODE_ID,
+#         predicates = ["biolink:affects"],
+#         object = ctx.object_qid
+#     )
+#     return qgraph
 
 
-def merge_filtered_responses(
-    ctx: Run_Context,
-    responses: list[Response],
-    query_graph: QueryGraph
-) -> Response:
+def merge_responses(ctx: Run_Context, responses: list[Response], query_graph: QueryGraph) -> Response:
     """Merge filtered Retriever responses into a single TRAPI response."""
     nodes = dict[CURIE, Node]()
     edges = dict[EdgeID, Edge]()
@@ -674,17 +670,7 @@ async def run_direct_lookup(ctx: Run_Context) -> Response:
     return await retriever.run_sync_lookup(ctx, progress, ctx.query)
 
 
-async def run_inferred_lookup(ctx: Run_Context) -> Response:
-    """Run phase-one TF-mediated inferred xCRG lookup."""
-    ctx.debug_dump_json("original_inferred_query", ctx.query, level = Debug_Level.BASIC)
-
-    one_hop_query = build_one_hop_query(ctx)
-    ctx.debug_dump_json("direct_lookup_query", one_hop_query)
-
-    progress = ctx.get_progress_tracker(Progress_Key.LOOKUP_QUERY)
-    direct_response = await retriever.run_sync_lookup(ctx, progress, one_hop_query)
-    ctx.debug_dump_json("direct_filtered_response", direct_response)
-
+async def _run_batched_tf_mediated_lookup(ctx: Run_Context) -> Response:
     final_direction = trapi.get_qualifier_value(ctx.query_edge, "biolink:object_direction_qualifier") or ""
     templates = DIRECTION_TEMPLATES[Direction(final_direction.lower())] # TODO: raise better error message
 
@@ -695,15 +681,16 @@ async def run_inferred_lookup(ctx: Run_Context) -> Response:
         ctx.config.tf_batch_size,
     )
 
-    debug_summary = Debug_Summary(
-        query_id = ctx.query_id,
-        debug_run_dir = str(ctx.debug_ctx and ctx.debug_ctx.run_dir or ""), # TODO
-        final_direction = final_direction,
-        tf_count = len(ctx.tf_list),
-        batch_size = ctx.config.tf_batch_size,
-        batch_count = len(ctx.inferred_batches),
-        direct_response = Message_Statistics.get_from(direct_response)
-    )
+    # TODO: FIX THIS
+    # debug_summary = Debug_Summary(
+    #     query_id = ctx.query_id,
+    #     debug_run_dir = str(ctx.debug_ctx and ctx.debug_ctx.run_dir or ""), # TODO
+    #     final_direction = final_direction,
+    #     tf_count = len(ctx.tf_list),
+    #     batch_size = ctx.config.tf_batch_size,
+    #     batch_count = len(ctx.inferred_batches),
+    #     direct_response = Message_Statistics.get_from(direct_response)
+    # )
 
     # Represents the task that will be performed for each batch
     async def process_batch(batch: TF_Batch) -> tuple[Response, TF_Batch_Summary]:
@@ -741,9 +728,7 @@ async def run_inferred_lookup(ctx: Run_Context) -> Response:
             template_summary.batches.append(summary)
 
         template_summary.batches.sort(key = lambda x: x.batch_index) # Put back in original order
-        debug_summary.templates.append(template_summary)
-
-    merged_query_graph = build_combined_query_graph(ctx)
+        # TODO: debug_summary.templates.append(template_summary)
 
     qgraph = build_two_hop_query(
         ctx,
@@ -753,19 +738,44 @@ async def run_inferred_lookup(ctx: Run_Context) -> Response:
     ).message.query_graph
     assert qgraph
 
-    merged_inferred = merge_filtered_responses(ctx, filtered_responses, qgraph)
+    return merge_responses(ctx, filtered_responses, qgraph)
 
-    merged = merge_filtered_responses(
-        ctx,
-        [direct_response, merged_inferred],
-        merged_query_graph
-    )
-    ctx.debug_dump_json("merged_debug_response", merged)
 
-    final_response = build_trapi_clean_response(ctx, merged)
-    debug_summary.merged_response = Message_Statistics.get_from(final_response)
+async def _run_relaxed_lookup(ctx: Run_Context) -> Response:
+    # TODO: Move this logic to context
+    direction = Direction(trapi.get_qualifier_value(ctx.query_edge, "biolink:object_direction_qualifier") or "")
+    query01, query02 = build_relaxed_two_hop_queries(ctx, direction)
+    # TODO: debugging
+    response01 = await retriever.run_sync_lookup(ctx, Progress_Tracker.make_noop_tracker(), query01)
+    response02 = await retriever.run_sync_lookup(ctx, Progress_Tracker.make_noop_tracker(), query02)
+    return merge_responses(ctx, [response01, response02], ctx.query_graph)
 
-    ctx.debug_dump_json("inferred_debug_summary", debug_summary)
+
+async def run_inferred_lookup(ctx: Run_Context) -> Response:
+    """Run inferred (a.k.a. creative) xCRG lookup."""
+    ctx.debug_dump_json("original_inferred_query", ctx.query, level = Debug_Level.BASIC)
+
+    one_hop_query = build_one_hop_query(ctx)
+    ctx.debug_dump_json("direct_lookup_query", one_hop_query)
+
+    progress = ctx.get_progress_tracker(Progress_Key.LOOKUP_QUERY)
+    response = await retriever.run_sync_lookup(ctx, progress, one_hop_query)
+    ctx.debug_dump_json("direct_filtered_response", response)
+
+    # If we did not get enough results from direct query, run batched two-hop queries
+    # if len(response.message.results_list) < 10:
+    batched_response = await _run_batched_tf_mediated_lookup(ctx)
+    response = merge_responses(ctx, [response, batched_response], ctx.query_graph)
+
+    # If we still do not have enough results, run relaxed queries
+    if len(response.message.results_list) == 0: # < 20
+        relaxed_response = await _run_relaxed_lookup(ctx)
+        response = merge_responses(ctx, [response, relaxed_response], ctx.query_graph)
+
+    ctx.debug_dump_json("merged_response", response)
+    final_response = build_trapi_clean_response(ctx, response)
+    # TODO: debug_summary.merged_response = Message_Statistics.get_from(final_response)
+    # TODO: ctx.debug_dump_json("inferred_debug_summary", debug_summary)
     ctx.debug_dump_json("final_response", final_response, level = Debug_Level.BASIC)
 
     return final_response

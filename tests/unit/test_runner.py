@@ -337,7 +337,7 @@ def test_merge_filtered_responses_keeps_rich_retriever_metadata():
     responses = [rich_response, sparse_response]
     qgraph = QueryGraph(nodes = {"foo": QNode()})
 
-    merged = runner.merge_filtered_responses(ctx, responses, qgraph)
+    merged = runner.merge_responses(ctx, responses, qgraph)
 
     assert merged.message.knowledge_graph
     merged_node = merged.message.knowledge_graph.nodes["NCBIGene:1991"]
