@@ -64,8 +64,8 @@ class Count_Category:
 @dataclass(frozen = True)
 class Scoring_Params:
     k                       : float
-    agent_type_weights      : dict[biolink.Agent_Type, float]
-    knowledge_level_weights : dict[biolink.Knowledge_Level, float]
+    agent_type_weights      : dict[biolink.Agent_Type, int]
+    knowledge_level_weights : dict[biolink.Knowledge_Level, int]
     confidence_factor       : float
     category_weights        : dict[Evidence_Category, Count_Category]
     direct_evidence_weight  : float

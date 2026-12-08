@@ -101,6 +101,8 @@ def make_objective(tests: list[dict]):
     for test in tests:
         test_dir = get_test_dir(test)
 
+        test_id_to_summaries[test["id"]] = []
+
         matches = list(test_dir.glob("*.xcrg_scored_results.json"))
         with open(matches[0], "r") as f:
             xcrg_scored_results = json.load(f)
@@ -118,7 +120,7 @@ def make_objective(tests: list[dict]):
                 Qualified_Statement(**(cast(dict, cast(object, x))))
                 for x in summary.xcrg_qualified_stmts
             ]
-            test_id_to_summaries.setdefault(test["id"], []).append(summary)
+            test_id_to_summaries[test["id"]].append(summary)
 
     def objective(trial: Trial) -> int:
         params = Scoring_Params(
