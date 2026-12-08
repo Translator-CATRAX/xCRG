@@ -175,7 +175,7 @@ def main():
     args = parse_args()
 
     retriever_url = RETRIEVER_URLS_BY_MATURITY[args.maturity] + "/query"
-    arax_url = ARAX_URLS_BY_MATURITY[args.maturity] + "/api/arax/v1.4" # TODO
+    arax_url = ARAX_URLS_BY_MATURITY[args.maturity] + "/api/arax/v2.0"
     knowledge_type = args.knowledge_type
     query_fn, direction, chem_gene = parse_query(args.query)
     canonical_chem_gene_id = get_canonical_id(arax_url, chem_gene)
