@@ -76,41 +76,41 @@ class Scoring_Params:
 DEFAULT_SCORING_PARAMS = Scoring_Params(
     k = 60, # Manually set; much literature argues that 60 is a good default for RRF
     agent_type_weights = {
-        Agent_Type.MANUAL_AGENT: 57,
-        Agent_Type.AUTOMATED_AGENT: 85,
-        Agent_Type.DATA_ANALYSIS_PIPELINE: 50,
-        Agent_Type.COMPUTATIONAL_MODEL: 45,
-        Agent_Type.TEXT_MINING_AGENT: 61,
-        Agent_Type.IMAGE_PROCESSING_AGENT: 50,
-        Agent_Type.MANUAL_VALIDATION_OF_AUTOMATED_AGENT: 100,
-        Agent_Type.NOT_PROVIDED: 50
+        Agent_Type.MANUAL_AGENT: 20,
+        Agent_Type.AUTOMATED_AGENT: 54,
+        Agent_Type.DATA_ANALYSIS_PIPELINE: 84,
+        Agent_Type.COMPUTATIONAL_MODEL: 26,
+        Agent_Type.TEXT_MINING_AGENT: 25,
+        Agent_Type.IMAGE_PROCESSING_AGENT: 11,
+        Agent_Type.MANUAL_VALIDATION_OF_AUTOMATED_AGENT: 74,
+        Agent_Type.NOT_PROVIDED: 98,
     },
     knowledge_level_weights = {
-        Knowledge_Level.KNOWLEDGE_ASSERTION: 97,
-        Knowledge_Level.LOGICAL_ENTAILMENT: 25,
-        Knowledge_Level.PREDICTION: 68,
-        Knowledge_Level.STATISTICAL_ASSOCIATION: 11,
-        Knowledge_Level.TEXT_CO_OCCURRENCE: 3,
-        Knowledge_Level.OBSERVATION: 15,
-        Knowledge_Level.NOT_PROVIDED: 38,
+        Knowledge_Level.KNOWLEDGE_ASSERTION: 70,
+        Knowledge_Level.LOGICAL_ENTAILMENT: 65,
+        Knowledge_Level.PREDICTION: 88,
+        Knowledge_Level.STATISTICAL_ASSOCIATION: 42,
+        Knowledge_Level.TEXT_CO_OCCURRENCE: 14,
+        Knowledge_Level.OBSERVATION: 7,
+        Knowledge_Level.NOT_PROVIDED: 29,
     },
-    confidence_factor = 41,
+    confidence_factor = 64,
     category_weights = {
         Evidence_Category.NUM_STUDIES: Count_Category(
             log_function = lambda x: x,
-            factor = 97
+            factor = 73
          ),
         Evidence_Category.NUM_PUBLICATIONS: Count_Category(
-            log_function = lambda x: x,
-            factor = 61
+            log_function = math.log2,
+            factor = 91
          ),
         Evidence_Category.EVIDENCE_COUNT: Count_Category(
-            log_function = math.log10,
-            factor = 76
+            log_function = lambda x: x,
+            factor = 87
          ),
     },
-    direct_evidence_weight = 97,
-    ngd_score_factor = 10000 # Manually set
+    direct_evidence_weight = 81,
+    ngd_score_factor = 17483948,
 )
 
 
