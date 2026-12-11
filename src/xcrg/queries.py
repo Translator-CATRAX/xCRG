@@ -104,6 +104,12 @@ def build_relaxed_two_hop_queries(ctx: Run_Context, direction: Direction) -> tup
         TF_QNODE_ID: QNode(categories = ["biolink:NamedThing"]),
         ctx.object_qid: deepcopy(ctx.object_qnode),
     }
+    constraints = QEdgeConstraints(
+        qualifiers = [{
+            "biolink:object_aspect_qualifier": "activity_or_abundance",
+            "biolink:object_direction_qualifier": direction.value
+        }]
+    )
     parameters = QueryParameters(
         bypass_cache = ctx.query.get_parameters().bypass_cache
         # TODO: timeout = config.timeout
@@ -119,12 +125,7 @@ def build_relaxed_two_hop_queries(ctx: Run_Context, direction: Direction) -> tup
                         subject = ctx.subject_qid,
                         object = TF_QNODE_ID,
                         predicates = ["biolink:affects"],
-                        constraints = QEdgeConstraints(
-                            qualifiers = [{
-                                "biolink:object_aspect_qualifier": "activity_or_abundance",
-                                "biolink:object_direction_qualifier": direction.value
-                            }]
-                        )
+                        constraints = constraints
                     ),
                     "e1": QEdge(
                         subject = TF_QNODE_ID,
@@ -151,12 +152,7 @@ def build_relaxed_two_hop_queries(ctx: Run_Context, direction: Direction) -> tup
                         subject = TF_QNODE_ID,
                         object = ctx.object_qid,
                         predicates = ["biolink:affects"],
-                        constraints = QEdgeConstraints(
-                            qualifiers = [{
-                                "biolink:object_aspect_qualifier": "activity_or_abundance",
-                                "biolink:object_direction_qualifier": direction.value
-                            }]
-                        )
+                        constraints = constraints
                     )
                 }
             )
