@@ -956,7 +956,7 @@ def test_response_metadata_is_propagated():
         biolink_version = "4.5.6",
         data_release_versions = { "foo": "7.8.9" }
     )
-    response = runner.merge_filtered_responses(ctx, [response], ctx.query_graph)
+    response = runner.merge_responses(ctx, [response], ctx.query_graph)
     response = runner.build_trapi_clean_response(ctx, response)
 
     assert response.schema_version == "1.2.3"
