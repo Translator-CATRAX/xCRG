@@ -237,6 +237,7 @@ def _filter_direct_response(ctx: Run_Context, response: Response) -> Response:
     return Response(
         schema_version = response.schema_version or ctx.trapi_schema_version,
         biolink_version = response.biolink_version or ctx.config.biolink_version,
+        data_release_versions = response.data_release_versions,
         message = filtered_message,
     )
 
@@ -267,6 +268,7 @@ def _filter_inferred_response(ctx: Run_Context, response: Response) -> Response:
     return Response(
         schema_version = response.schema_version or ctx.trapi_schema_version,
         biolink_version = response.biolink_version or ctx.config.biolink_version,
+        data_release_versions = response.data_release_versions,
         message = filtered_message
     )
 

@@ -93,8 +93,16 @@ def merge_filtered_responses(
     seen_results = set()
     results = list[Result]()
 
+    schema_version: str | None = None
+    biolink_version: str | None = None
+    data_release_versions: dict[str, str] | None = None
+
     for response in responses:
         message = response.message
+
+        if not schema_version: schema_version = response.schema_version
+        if not biolink_version: biolink_version = response.biolink_version
+        if not data_release_versions: data_release_versions = response.data_release_versions
 
         if kg_graph := message.knowledge_graph:
             merge_retriever_nodes(nodes, kg_graph.nodes)
@@ -118,8 +126,9 @@ def merge_filtered_responses(
                 results.append(result)
 
     return Response(
-        schema_version = responses[0].schema_version if responses else ctx.trapi_schema_version,
-        biolink_version = responses[0].biolink_version if responses else ctx.biolink_version,
+        schema_version = schema_version or ctx.trapi_schema_version,
+        biolink_version = biolink_version or ctx.biolink_version,
+        data_release_versions = data_release_versions,
         message = Message(
             query_graph = query_graph,
             knowledge_graph = KnowledgeGraph(nodes = nodes, edges = edges),
@@ -659,6 +668,7 @@ def build_trapi_clean_response(ctx: Run_Context, old_response: Response) -> Resp
     return Response(
         schema_version = old_response.schema_version,
         biolink_version = old_response.biolink_version,
+        data_release_versions = old_response.data_release_versions,
         message = Message(
             query_graph = new_qgraph,
             knowledge_graph = new_kgraph,

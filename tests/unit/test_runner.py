@@ -944,6 +944,26 @@ def test_clean_response_copies_retriever_edge_auxiliary_graphs():
     assert final_edges["direct0"].attributes_list[0].value == ["retriever_support_0"]
 
 
+def test_response_metadata_is_propagated():
+    query = make_inferred_query()
+    ctx = make_context(query)
+    response = Response(
+        message = Message(
+            query_graph = ctx.query_graph,
+            knowledge_graph = KnowledgeGraph.new()
+        ),
+        schema_version = "1.2.3",
+        biolink_version = "4.5.6",
+        data_release_versions = { "foo": "7.8.9" }
+    )
+    response = runner.merge_filtered_responses(ctx, [response], ctx.query_graph)
+    response = runner.build_trapi_clean_response(ctx, response)
+
+    assert response.schema_version == "1.2.3"
+    assert response.biolink_version == "4.5.6"
+    assert response.data_release_versions == { "foo": "7.8.9" }
+
+
 def test_xcrg_ngd_edge_skips_empty_publications_attribute():
     _, edge = ngd.make_xcrg_ngd_edge(
         make_context(),
