@@ -290,7 +290,8 @@ def test_merge_filtered_responses_keeps_rich_retriever_metadata():
                     )
                 }
             )
-        )
+        ),
+        schema_version = "1.2.3"
     )
     rich_response = Response(
         message = Message(
@@ -331,7 +332,8 @@ def test_merge_filtered_responses_keeps_rich_retriever_metadata():
                     )
                 }
             )
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     responses = [rich_response, sparse_response]
@@ -419,7 +421,8 @@ def test_clean_response_adds_binding_attributes_and_biolink_creation_date():
                     ]
                 )
             ]
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     response = runner.build_trapi_clean_response(ctx, combined_message)
@@ -516,7 +519,8 @@ def test_clean_response_adds_ngd_publications_from_curie_to_pmids(tmp_path):
                     ]
                 )
             ]
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     response = runner.build_trapi_clean_response(ctx, combined_message)
@@ -633,7 +637,8 @@ def test_clean_response_preserves_retriever_nodes_verbatim_and_prunes_unused():
                     ]
                 )
             ]
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     response = runner.build_trapi_clean_response(ctx, combined_message)
@@ -699,7 +704,8 @@ def test_clean_response_uses_only_pinned_query_metadata_for_missing_endpoint():
                     ]
                 )
             ]
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     response = runner.build_trapi_clean_response(ctx, combined_message)
@@ -774,7 +780,8 @@ def test_clean_response_does_not_drop_retriever_node_with_empty_metadata():
                     ]
                 )
             ]
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     response = runner.build_trapi_clean_response(ctx, combined_message)
@@ -839,7 +846,8 @@ def test_clean_response_limits_to_configured_top_result_count():
             query_graph = ctx.query_graph,
             knowledge_graph = KnowledgeGraph(nodes = nodes, edges = edges),
             results = results
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     response = runner.build_trapi_clean_response(ctx, combined_message)
@@ -919,7 +927,8 @@ def test_clean_response_copies_retriever_edge_auxiliary_graphs():
                     ]
                 )
             ]
-        )
+        ),
+        schema_version = "1.2.3"
     )
 
     response = runner.build_trapi_clean_response(ctx, combined_message)
