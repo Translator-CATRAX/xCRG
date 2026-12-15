@@ -751,14 +751,13 @@ async def _run_batched_tf_mediated_lookup(ctx: Run_Context) -> Response:
     return merge_responses(ctx, filtered_responses, qgraph)
 
 
-async def _run_relaxed_lookup(ctx: Run_Context) -> Response:
+async def _run_relaxed_lookup(ctx: Run_Context) -> tuple[Response, Response]:
     # TODO: Move this logic to context
     direction = Direction(trapi.get_qualifier_value(ctx.query_edge, "biolink:object_direction_qualifier") or "")
     query01, query02 = build_relaxed_two_hop_queries(ctx, direction)
     # TODO: debugging
-    response01 = await retriever.run_sync_lookup(ctx, Progress_Tracker.make_noop_tracker(), query01)
-    response02 = await retriever.run_sync_lookup(ctx, Progress_Tracker.make_noop_tracker(), query02)
-    return merge_responses(ctx, [response01, response02], ctx.query_graph)
+    return await retriever.run_sync_lookup(ctx, Progress_Tracker.make_noop_tracker(), query01), \
+           await retriever.run_sync_lookup(ctx, Progress_Tracker.make_noop_tracker(), query02)
 
 
 async def run_inferred_lookup(ctx: Run_Context) -> Response:
@@ -778,9 +777,9 @@ async def run_inferred_lookup(ctx: Run_Context) -> Response:
     response = merge_responses(ctx, [response, batched_response], ctx.query_graph)
 
     # If we still do not have enough results, run relaxed queries
-    if len(response.message.results_list) == 0: # < 20
-        relaxed_response = await _run_relaxed_lookup(ctx)
-        response = merge_responses(ctx, [response, relaxed_response], ctx.query_graph)
+    if len(response.message.results_list) == 0:
+        relaxed_responses = await _run_relaxed_lookup(ctx)
+        response = merge_responses(ctx, [response, *relaxed_responses], ctx.query_graph)
 
     ctx.debug_dump_json("merged_response", response)
     final_response = build_trapi_clean_response(ctx, response)
