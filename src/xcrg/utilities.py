@@ -65,7 +65,8 @@ class XCRG_Result:
     ngd_score               : float | None = field(default = None)
 
     def to_trapi_result(self):
-        return Result(node_bindings = self.node_bindings, analyses = self.analyses)
+        analyses = self.analyses if self.analyses else None
+        return Result(node_bindings = self.node_bindings, analyses = analyses)
 
 
 class XCRG_JSON_Encoder(json.JSONEncoder):
