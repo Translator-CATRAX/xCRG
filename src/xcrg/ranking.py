@@ -193,10 +193,12 @@ def create_result_summary(
         statement = get_qualified_stmt(edge)
         xcrg_qualified_stmts.append(statement)
 
+    # The pinned node first: its NGD row is read once and serves every result
+    pinned_qid = ctx.object_qid if answer_qid == ctx.subject_qid else ctx.subject_qid
     result.ngd_score = get_ngd_score(
         ctx,
-        result.node_bindings[ctx.subject_qid].ids[0],
-        result.node_bindings[ctx.object_qid].ids[0]
+        result.node_bindings[pinned_qid].ids[0],
+        result.node_bindings[answer_qid].ids[0]
     )
 
     return Result_Summary(
