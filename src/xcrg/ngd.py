@@ -131,7 +131,13 @@ def get_ngd_score(
     curie_a: CURIE | None,
     curie_b: CURIE | None,
 ) -> float | None:
-    """Return lower-is-better NGD for a CURIE pair, if present in the local DB."""
+    """Return lower-is-better NGD for a CURIE pair, if present in the local DB.
+
+    One row is read per pair when it can be: `curie_a`'s. A row with entries
+    holds every score of its node, so when it has none for `curie_b` the pair
+    has no score. Pass the node that most pairs share (a query's pinned node)
+    as `curie_a`: its row is parsed once and then answers every pair.
+    """
     if not curie_a or not curie_b:
         return None
     if curie_a == curie_b:
@@ -139,18 +145,14 @@ def get_ngd_score(
 
     neighbors = get_ngd_neighbors(ctx.ngd_db_file, ctx.reporter, curie_a)
     if neighbors:
-        score = neighbors.get(curie_b)
-        if score is not None:
-            return score
+        return neighbors.get(curie_b)
 
-    # The DB is expected to be symmetric, but this fallback is cheap insurance
-    # for partial rows or future DB variants.
+    # An empty or missing row says nothing about the pair, so ask the other
+    # node's. (In the tier0-20260928 DB the row of a node with a single PMID is
+    # empty, though the rows of its neighbors still name it.)
     reverse_neighbors = get_ngd_neighbors(ctx.ngd_db_file, ctx.reporter, curie_b)
     if reverse_neighbors:
-        assert curie_a # Because PyCharm cannot infer that it cannot be null here
-        score = reverse_neighbors.get(curie_a)
-        if score is not None:
-            return score
+        return reverse_neighbors.get(curie_a)
     return None
 
 
