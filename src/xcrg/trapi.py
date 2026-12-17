@@ -48,7 +48,10 @@ def copy_node(
 
 
 def get_edge_bindings(result: Result, qedge_id: QEdgeID) -> list[EdgeBinding]:
-    """Return copied edge bindings for a qedge across all analyses."""
+    """Return the edge bindings for a qedge across all analyses.
+
+    These are the result's own bindings, not copies: read them, don't change them.
+    """
     bindings = list[EdgeBinding]()
     seen = set()
     for analysis in result.analyses_list:
@@ -58,8 +61,7 @@ def get_edge_bindings(result: Result, qedge_id: QEdgeID) -> list[EdgeBinding]:
             if edge_id in seen:
                 continue
             seen.add(edge_id)
-            copied_binding = deepcopy(binding)
-            bindings.append(copied_binding)
+            bindings.append(binding)
     return bindings
 
 

@@ -139,19 +139,26 @@ def merge_filtered_responses(
 
 
 def merge_retriever_nodes(merged_nodes: dict[CURIE, Node], incoming_nodes: dict[CURIE, Node]) -> None:
-    """Merge Retriever KG nodes without letting sparse duplicates erase metadata."""
+    """Merge Retriever KG nodes without letting sparse duplicates erase metadata.
+
+    The merged dict holds the incoming objects themselves: they are only read
+    afterwards, and anything that reaches the final KG is copied on the way.
+    """
     for node_id, incoming_node in incoming_nodes.items():
         existing_node = merged_nodes.get(node_id)
         if existing_node is None or metadata_weight(incoming_node) > metadata_weight(existing_node):
-            merged_nodes[node_id] = deepcopy(incoming_node)
+            merged_nodes[node_id] = incoming_node
 
 
 def merge_retriever_edges(merged_edges: dict[EdgeID, Edge], incoming_edges: dict[EdgeID, Edge]) -> None:
-    """Merge Retriever KG edges without letting sparse duplicates erase metadata."""
+    """Merge Retriever KG edges without letting sparse duplicates erase metadata.
+
+    As with nodes, the merged dict holds the incoming objects themselves.
+    """
     for edge_id, incoming_edge in incoming_edges.items():
         existing_edge = merged_edges.get(edge_id)
         if existing_edge is None or metadata_weight(incoming_edge) > metadata_weight(existing_edge):
-            merged_edges[edge_id] = deepcopy(incoming_edge)
+            merged_edges[edge_id] = incoming_edge
 
 
 # TODO: This function needs to be reevaluated after the typing refactor
@@ -281,11 +288,16 @@ def copy_retriever_edge_and_nodes(
     final_auxiliary_graphs: AuxiliaryGraphsDict | None = None,
     copied_auxiliary_graphs: set[AuxGraphID] | None = None,
 ) -> bool:
-    """Copy a Retriever KG edge and endpoint nodes verbatim when present."""
+    """Copy a Retriever KG edge and endpoint nodes verbatim when present.
+
+    The edge is copied shallowly: the final edge only ever gets a new
+    attribute list, never a change to an attribute, source or qualifier it
+    shares with the Retriever edge.
+    """
     if not edge_id or edge_id not in retriever_edges:
         return False
 
-    edge = deepcopy(retriever_edges[edge_id])
+    edge = retriever_edges[edge_id].model_copy()
     subject_id = edge.subject
     object_id = edge.object
 
@@ -365,7 +377,7 @@ def trim_edge_support_graph_attrs(edge: Edge, aux_graph: AuxiliaryGraphsDict) ->
                 if support_graph_id in aux_graph
             ]
             if copied_values:
-                copied_attribute = deepcopy(attribute)
+                copied_attribute = attribute.model_copy()
                 copied_attribute.value = cast(FastJsonValue, copied_values) # TODO
                 trimmed_attributes.append(copied_attribute)
         elif isinstance(value, str) and value in aux_graph:
@@ -437,7 +449,7 @@ def copy_retriever_auxiliary_graph(
     if not copied_edges:
         return False
 
-    copied_auxiliary_graph = deepcopy(aux_graph)
+    copied_auxiliary_graph = aux_graph.model_copy()
     copied_auxiliary_graph.edges = copied_edges
     final_auxiliary_graphs[support_graph_id] = copied_auxiliary_graph
 

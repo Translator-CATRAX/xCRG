@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import uuid
-from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -230,7 +229,8 @@ def _filter_direct_response(ctx: Run_Context, response: Response) -> Response:
             continue
         filtered_results.append(result)
 
-    filtered_message = deepcopy(message)
+    # Only the result list differs, so the graphs are shared rather than copied
+    filtered_message = message.model_copy()
     filtered_message.results = filtered_results
 
     # Stamp response with version information if upstream omitted it
@@ -261,7 +261,8 @@ def _filter_inferred_response(ctx: Run_Context, response: Response) -> Response:
             continue
         filtered_results.append(result)
 
-    filtered_message = deepcopy(message)
+    # Only the result list differs, so the graphs are shared rather than copied
+    filtered_message = message.model_copy()
     filtered_message.results = filtered_results
 
     # Stamp response with version information if upstream omitted it
